@@ -1,28 +1,36 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
-const supabaseAnonKey = (
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
-  ''
-).trim();
+function stripSurroundingQuotes(value: string): string {
+  return value.trim().replace(/^["']+|["']+$/g, '').trim();
+}
 
-function isValidConfiguredUrl(value: string): boolean {
-  if (!value || value.includes('your-project-id')) return false;
+function normalizeSupabaseUrl(value: string): string {
+  const cleaned = stripSurroundingQuotes(value);
+  if (!cleaned || cleaned.includes('your-project-id')) return '';
   try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin;
   } catch {
-    return false;
+    return '';
   }
 }
+
+const rawSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
+const rawSupabaseKey =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+  '';
+
+const supabaseUrl = normalizeSupabaseUrl(rawSupabaseUrl);
+const supabaseAnonKey = stripSurroundingQuotes(rawSupabaseKey);
 
 function isValidConfiguredKey(value: string): boolean {
   return Boolean(value && !value.includes('your-supabase-anon'));
 }
 
 export const isSupabaseConfigured: boolean =
-  isValidConfiguredUrl(supabaseUrl) && isValidConfiguredKey(supabaseAnonKey);
+  Boolean(supabaseUrl) && isValidConfiguredKey(supabaseAnonKey);
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {

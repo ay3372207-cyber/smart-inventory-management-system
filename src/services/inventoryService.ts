@@ -136,6 +136,106 @@ export async function signInWithEmail(
   return fetchUserProfile(data.user.id, data.user.email ?? email);
 }
 
+export interface SignUpResult {
+  requiresEmailConfirmation: boolean;
+  profile: UserProfile | null;
+}
+
+export async function signUpWithEmail(
+  fullName: string,
+  email: string,
+  password: string,
+): Promise<ServiceResult<SignUpResult>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      data: null,
+      error:
+        'Registration requires live Supabase Authentication. Demo mode does not support creating accounts.',
+      isDemo: true,
+    };
+  }
+
+  const trimmedName = fullName.trim();
+  const trimmedEmail = email.trim();
+
+  const { data, error } = await supabase.auth.signUp({
+    email: trimmedEmail,
+    password,
+    options: {
+      data: {
+        full_name: trimmedName,
+      },
+      emailRedirectTo:
+        typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined,
+    },
+  });
+
+  if (error || !data.user) {
+    return {
+      data: null,
+      error: error?.message ?? 'Unable to create account with the provided details.',
+      isDemo: false,
+    };
+  }
+
+  // Supabase returns empty identities when an account already exists and email confirmation is enabled
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return {
+      data: null,
+      error: 'An account with this email address already exists. Please sign in instead.',
+      isDemo: false,
+    };
+  }
+
+  // Email confirmation is enabled in Supabase: wait for user verification before signing in
+  if (!data.session) {
+    return {
+      data: { requiresEmailConfirmation: true, profile: null },
+      error: null,
+      isDemo: false,
+    };
+  }
+
+  // Session is immediately active: load profile created by database trigger
+  const profileTable = SCHEMA_CONTRACT.tables.profiles;
+  let profileRes = await fetchUserProfile(data.user.id, data.user.email ?? trimmedEmail);
+
+  // If no profile creation trigger created a row yet, attempt safe self-profile insert with default 'assistant' role
+  if (!profileRes.error && profileRes.data && profileRes.data.role === 'unknown') {
+    const { data: existingRow } = await supabase
+      .from(profileTable.name)
+      .select(profileTable.columns.id)
+      .eq(profileTable.columns.id, data.user.id)
+      .maybeSingle();
+
+    if (!existingRow) {
+      await supabase.from(profileTable.name).insert({
+        [profileTable.columns.id]: data.user.id,
+        [profileTable.columns.fullName]: trimmedName,
+        [profileTable.columns.role]: 'assistant',
+      });
+      profileRes = await fetchUserProfile(data.user.id, data.user.email ?? trimmedEmail);
+    }
+  }
+
+  if (profileRes.error || !profileRes.data) {
+    return {
+      data: null,
+      error: profileRes.error ?? 'Account created, but profile could not be loaded.',
+      isDemo: false,
+    };
+  }
+
+  return {
+    data: {
+      requiresEmailConfirmation: false,
+      profile: profileRes.data,
+    },
+    error: null,
+    isDemo: false,
+  };
+}
+
 export async function signOutUser(): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured || !supabase) return { error: null };
   const { error } = await supabase.auth.signOut();

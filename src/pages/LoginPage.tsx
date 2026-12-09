@@ -1,8 +1,12 @@
-import { Boxes, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Boxes, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { useAuth } from '../context/AuthContext';
+
+type AuthMode = 'signin' | 'signup';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LoginPage() {
   const {
@@ -11,44 +15,107 @@ export function LoginPage() {
     isSupabaseConfigured,
     authError,
     signIn,
+    signUp,
     enterDemoPreview,
     clearAuthError,
   } = useAuth();
 
+  const [mode, setMode] = useState<AuthMode>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   if (!isLoading && isAuthenticated) {
     return <Navigate to="/" replace />;
   }
 
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setLocalError(null);
+    setSuccessMessage(null);
+    clearAuthError();
+    setPassword('');
+    setConfirmPassword('');
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setSuccessMessage(null);
     clearAuthError();
 
     if (!isSupabaseConfigured) {
       setLocalError(
-        'Supabase environment variables are not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY or use Preview Mode below.',
+        mode === 'signup'
+          ? 'Registration requires live Supabase Authentication. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to create an account.'
+          : 'Supabase environment variables are not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY or use Preview Mode below.',
       );
       return;
     }
 
-    if (!email.trim() || !password) {
-      setLocalError('Please enter both your email address and password.');
+    const trimmedEmail = email.trim();
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setLocalError('Please enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'signin') {
+      if (!password) {
+        setLocalError('Please enter your password.');
+        return;
+      }
+
+      setSubmitting(true);
+      const res = await signIn(trimmedEmail, password);
+      setSubmitting(false);
+
+      if (!res.ok && res.error) {
+        setLocalError(res.error);
+      }
+      return;
+    }
+
+    // Registration validation
+    const trimmedName = fullName.trim();
+    if (trimmedName.length < 2) {
+      setLocalError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    if (password.length < 6) {
+      setLocalError('Password must be at least 6 characters long.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setLocalError('Password and Confirm Password do not match.');
       return;
     }
 
     setSubmitting(true);
-    const res = await signIn(email.trim(), password);
+    const res = await signUp(trimmedName, trimmedEmail, password);
     setSubmitting(false);
 
-    if (!res.ok && res.error) {
-      setLocalError(res.error);
+    if (!res.ok) {
+      if (res.error) setLocalError(res.error);
+      return;
+    }
+
+    if (res.requiresEmailConfirmation) {
+      setMode('signin');
+      setPassword('');
+      setConfirmPassword('');
+      setFullName('');
+      setSuccessMessage(
+        `Account created for ${trimmedEmail}. Please check your email inbox to confirm your address before signing in.`,
+      );
     }
   };
 
@@ -89,7 +156,7 @@ export function LoginPage() {
 
       {/* Right Authentication Form */}
       <div className="lg:col-span-6 flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16 bg-white">
-        <div className="w-full max-w-md mx-auto space-y-8">
+        <div className="w-full max-w-md mx-auto space-y-6">
           <div>
             <div className="flex items-center gap-2.5 mb-6">
               <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center">
@@ -103,18 +170,62 @@ export function LoginPage() {
               </div>
             </div>
 
+            {/* Sign In / Sign Up Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6" role="tablist" aria-label="Authentication Mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signin'}
+                onClick={() => switchMode('signin')}
+                className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  mode === 'signin'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signup'}
+                onClick={() => switchMode('signup')}
+                className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  mode === 'signup'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+
             <h2 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-              Sign in to your workspace
+              {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              Authenticate with your Supabase account. Permissions are loaded from your profile
-              record.
+              {mode === 'signin'
+                ? 'Authenticate with your Supabase account. Permissions are loaded from your profile record.'
+                : 'Register with your work email. New accounts receive the Assistant role by default.'}
             </p>
           </div>
 
+          {successMessage ? (
+            <div
+              role="status"
+              className="flex items-start gap-3 p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900"
+            >
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-sm">
+                <p className="font-semibold">Registration Successful</p>
+                <p className="mt-0.5 text-emerald-800">{successMessage}</p>
+              </div>
+            </div>
+          ) : null}
+
           {activeError ? (
             <ErrorBanner
-              title="Authentication Notice"
+              title={mode === 'signin' ? 'Authentication Notice' : 'Registration Error'}
               message={activeError}
               onDismiss={() => {
                 setLocalError(null);
@@ -123,10 +234,37 @@ export function LoginPage() {
             />
           ) : null}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'signup' ? (
+              <div>
+                <label
+                  htmlFor="signup-name"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Full Name
+                </label>
+                <div className="relative">
+                  <User
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signup-name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full rounded-lg border border-slate-300 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                  />
+                </div>
+              </div>
+            ) : null}
+
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium text-slate-700 mb-1.5">
-                Work Email
+                Email Address
               </label>
               <div className="relative">
                 <Mail
@@ -161,11 +299,12 @@ export function LoginPage() {
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                   required
+                  minLength={mode === 'signup' ? 6 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  placeholder={mode === 'signin' ? 'Enter your password' : 'Minimum 6 characters'}
                   className="w-full rounded-lg border border-slate-300 pl-10 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />
                 <button
@@ -179,17 +318,89 @@ export function LoginPage() {
               </div>
             </div>
 
+            {mode === 'signup' ? (
+              <div>
+                <label
+                  htmlFor="signup-confirm-password"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signup-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full rounded-lg border border-slate-300 pl-10 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-md"
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <button
               type="submit"
               disabled={submitting || !isSupabaseConfigured}
               className="w-full py-2.5 px-4 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {submitting ? 'Signing in...' : 'Sign In'}
+              {submitting
+                ? mode === 'signin'
+                  ? 'Signing in...'
+                  : 'Creating account...'
+                : mode === 'signin'
+                  ? 'Sign In'
+                  : 'Create Assistant Account'}
             </button>
+
+            <p className="text-center text-xs text-slate-500 pt-1">
+              {mode === 'signin' ? (
+                <>
+                  Need an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('signup')}
+                    className="font-medium text-slate-900 underline underline-offset-2 hover:text-blue-700"
+                  >
+                    Sign up here
+                  </button>
+                </>
+              ) : (
+                <>
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('signin')}
+                    className="font-medium text-slate-900 underline underline-offset-2 hover:text-blue-700"
+                  >
+                    Sign in instead
+                  </button>
+                </>
+              )}
+            </p>
           </form>
 
           {!isSupabaseConfigured ? (
-            <div className="pt-5 border-t border-slate-200 space-y-3">
+            <div className="pt-4 border-t border-slate-200 space-y-3">
               <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1.5">
                 <p className="font-semibold">Supabase Not Configured</p>
                 <p className="leading-relaxed">

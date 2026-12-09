@@ -12,6 +12,7 @@ import {
   getCurrentSession,
   signInWithEmail,
   signOutUser,
+  signUpWithEmail,
 } from '../services/inventoryService';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import type { UserProfile } from '../types/inventory';
@@ -24,6 +25,11 @@ interface AuthContextValue {
   isSupabaseConfigured: boolean;
   authError: string | null;
   signIn: (email: string, password: string) => Promise<{ ok: boolean; error: string | null }>;
+  signUp: (
+    fullName: string,
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; requiresEmailConfirmation: boolean; error: string | null }>;
   enterDemoPreview: () => void;
   signOut: () => Promise<void>;
   clearAuthError: () => void;
@@ -111,6 +117,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true, error: null };
   }, []);
 
+  const signUp = useCallback(async (fullName: string, email: string, password: string) => {
+    setAuthError(null);
+    const res = await signUpWithEmail(fullName, email, password);
+    if (res.error || !res.data) {
+      const msg = res.error ?? 'Registration failed.';
+      setAuthError(msg);
+      return { ok: false, requiresEmailConfirmation: false, error: msg };
+    }
+    if (res.data.profile) {
+      setUser(res.data.profile);
+    }
+    return {
+      ok: true,
+      requiresEmailConfirmation: res.data.requiresEmailConfirmation,
+      error: null,
+    };
+  }, []);
+
   const enterDemoPreview = useCallback(() => {
     if (isSupabaseConfigured) return;
     sessionStorage.setItem(DEMO_STORAGE_KEY, 'true');
@@ -140,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isSupabaseConfigured,
         authError,
         signIn,
+        signUp,
         enterDemoPreview,
         signOut,
         clearAuthError,
