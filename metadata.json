@@ -1,0 +1,6 @@
+{
+  "name": "Smart Inventory Management System",
+  "description": "Enterprise inventory operations, stock movement tracking, and low-stock alert console built for GLA University.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
